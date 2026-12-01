@@ -1,0 +1,114 @@
+id: com.t3tools.t3code
+base: org.electronjs.Electron2.BaseApp
+base-version: '26.08'
+runtime: org.freedesktop.Platform
+runtime-version: '26.08'
+sdk: org.freedesktop.Sdk
+command: t3code
+separate-locales: false
+
+finish-args:
+  - --share=network
+  - --share=ipc
+  - --socket=wayland
+  - --socket=fallback-x11
+  # Microphone input for voice dictation.
+  - --socket=pulseaudio
+  - --device=dri
+  # Agents read and write projects anywhere in the home directory and run the
+  # CLIs installed there (for example ~/.local/bin/claude).
+  - --filesystem=home
+  # Lets users reach host tools through `flatpak-spawn --host`. This is a full
+  # sandbox escape; agents already run arbitrary commands in the user's projects.
+  - --talk-name=org.freedesktop.Flatpak
+  - --talk-name=org.freedesktop.Notifications
+  - --talk-name=org.freedesktop.secrets
+  - --talk-name=org.kde.StatusNotifierWatcher
+  - --env=XCURSOR_PATH=/run/host/user-share/icons:/run/host/share/icons
+  - --env=ELECTRON_TRASH=gio
+  # Turn off product analytics and OpenTelemetry export. Users can opt back in
+  # with `flatpak override --user --unset-env=<NAME> com.t3tools.t3code`.
+  - --env=T3CODE_TELEMETRY_ENABLED=false
+  - --env=T3CODE_OTEL_SDK_DISABLED=true
+  - --env=DO_NOT_TRACK=1
+
+modules:
+  # The runtime has no git, and T3 Code needs it for diffs, worktrees and commits.
+  - name: git
+    buildsystem: simple
+    build-commands:
+      - ./configure --prefix=${FLATPAK_DEST}
+      - make -j ${FLATPAK_BUILDER_N_JOBS} ${GIT_MAKE_ARGS}
+      - make ${GIT_MAKE_ARGS} install
+    build-options:
+      env:
+        # The Rust code in git is optional and would need the Rust SDK extension.
+        GIT_MAKE_ARGS: INSTALL_SYMLINKS=1 NO_PERL=1 NO_PYTHON=1 NO_RUST=1 NO_TCLTK=1
+    cleanup:
+      - /share/gitweb
+    sources:
+      - type: archive
+        url: https://mirrors.edge.kernel.org/pub/software/scm/git/git-2.56.1.tar.xz
+        sha256: f0b0bf89264b9bd2e1c640363e7529643989da76281600473c50745cd34a607f
+        x-checker-data:
+          type: anitya
+          project-id: 5350
+          stable-only: true
+          url-template: https://mirrors.edge.kernel.org/pub/software/scm/git/git-$version.tar.xz
+
+  - name: t3code
+    buildsystem: simple
+    build-options:
+      # Prebuilt Electron app and native Node modules; leave the binaries as shipped.
+      no-debuginfo: true
+      strip: false
+    build-commands:
+      - ar x t3code.deb data.tar.xz
+      - tar -xf data.tar.xz
+      - cp -a "opt/T3 Code (Beta)" /app/t3code
+      # zypak (from the Electron BaseApp) replaces the SUID sandbox helper,
+      # which cannot work inside Flatpak. The AppArmor profile only applies to
+      # the .deb install.
+      - rm /app/t3code/chrome-sandbox /app/t3code/resources/apparmor-profile
+      # Flatpak delivers updates. Without app-update.yml and the "deb"
+      # package-type marker, electron-updater never tries to replace /app.
+      - rm /app/t3code/resources/app-update.yml /app/t3code/resources/package-type
+      - install -Dm755 t3code.sh /app/bin/t3code
+      - install -Dm644 usr/share/applications/t3code.desktop /app/share/applications/${FLATPAK_ID}.desktop
+      - desktop-file-edit --set-key=Exec --set-value='t3code %U' --set-icon=${FLATPAK_ID}
+        /app/share/applications/${FLATPAK_ID}.desktop
+      - |
+        for size in 16 22 24 32 48 64 128 256 512; do
+          install -Dm644 usr/share/icons/hicolor/${size}x${size}/apps/t3code.png \
+            /app/share/icons/hicolor/${size}x${size}/apps/${FLATPAK_ID}.png
+        done
+      - install -Dm644 ${FLATPAK_ID}.metainfo.xml /app/share/metainfo/${FLATPAK_ID}.metainfo.xml
+    sources:
+      - type: file
+        dest-filename: t3code.deb
+        only-arches:
+          - x86_64
+        url: https://github.com/pingdotgg/t3code/releases/download/v0.1.11/T3-Code-0.1.11-amd64.deb
+        sha256: ccd43f67f95ff416ddf76f31a876b8cb0ca64e7df7343deb5b5941936384e1d0
+        x-checker-data:
+          type: json
+          url: https://api.github.com/repos/pingdotgg/t3code/releases/latest
+          version-query: .tag_name | sub("^v"; "")
+          url-query: '"https://github.com/pingdotgg/t3code/releases/download/v" + $version + "/T3-Code-" + $version + "-amd64.deb"'
+          timestamp-query: .published_at
+          is-main-source: true
+      - type: file
+        dest-filename: t3code.deb
+        only-arches:
+          - aarch64
+        url: https://github.com/pingdotgg/t3code/releases/download/v0.1.11/T3-Code-0.1.11-arm64.deb
+        sha256: 3b02c131ec122f02e65cc901beb7d644e7160a1763b2fb4ac12f1b296ed1870f
+        x-checker-data:
+          type: json
+          url: https://api.github.com/repos/pingdotgg/t3code/releases/latest
+          version-query: .tag_name | sub("^v"; "")
+          url-query: '"https://github.com/pingdotgg/t3code/releases/download/v" + $version + "/T3-Code-" + $version + "-arm64.deb"'
+      - type: file
+        path: t3code.sh
+      - type: file
+        path: com.t3tools.t3code.metainfo.xml

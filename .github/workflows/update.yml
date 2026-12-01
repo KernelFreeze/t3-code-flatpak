@@ -1,0 +1,42 @@
+name: Check for updates
+on:
+  schedule:
+    # Twice a day
+    - cron: '0 5,17 * * *'
+  workflow_dispatch: {}
+
+concurrency:
+  group: update
+  cancel-in-progress: false
+
+jobs:
+  external-data-checker:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      # Updates the source URLs and checksums in the manifest, adds an AppStream
+      # release entry for new T3 Code versions and commits the result to the
+      # checked-out branch instead of opening a pull request.
+      - uses: docker://ghcr.io/flathub/flatpak-external-data-checker:latest
+        env:
+          GIT_AUTHOR_NAME: flatpak-external-data-checker
+          GIT_COMMITTER_NAME: flatpak-external-data-checker
+          GIT_AUTHOR_EMAIL: 41898282+github-actions[bot]@users.noreply.github.com
+          GIT_COMMITTER_EMAIL: 41898282+github-actions[bot]@users.noreply.github.com
+        with:
+          args: --update --commit-only com.t3tools.t3code.yml
+
+      - name: Push new versions
+        run: |
+          # The checker runs as root in its container, so the files it wrote
+          # under .git belong to root and the runner user cannot update refs.
+          sudo chown -R "$(id -u):$(id -g)" .
+          if [ "$(git rev-list --count "origin/${GITHUB_REF_NAME}..HEAD")" -eq 0 ]; then
+            echo "No updates found."
+            exit 0
+          fi
+          git log --oneline "origin/${GITHUB_REF_NAME}..HEAD"
+          git push origin "HEAD:${GITHUB_REF_NAME}"
