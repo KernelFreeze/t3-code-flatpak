@@ -37,6 +37,10 @@
   </categories>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="0.1.13" date="2026-11-26">
+      <url type="details">https://github.com/pingdotgg/t3code/releases/tag/v0.1.13</url>
+      <description></description>
+    </release>
     <release version="0.1.11" date="2026-11-20">
       <url type="details">https://github.com/pingdotgg/t3code/releases/tag/v0.1.11</url>
     </release>
